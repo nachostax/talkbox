@@ -7,9 +7,8 @@
   <key>CFBundleExecutable</key><string>Talkbox</string>
   <key>CFBundleIconFile</key><string>Talkbox</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.1</string>
+  <key>CFBundleShortVersionString</key><string>1.2</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
-  <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Talkbox escucha para escribir lo que dices.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>Talkbox convierte tu voz en texto.</string>

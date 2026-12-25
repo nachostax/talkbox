@@ -13,6 +13,7 @@ DEST=/Applications
 [ -w "$DEST" ] || DEST="$HOME/Applications"
 mkdir -p "$DEST"
 pkill -x Talkbox || true
+for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Talkbox >/dev/null || break; sleep 0.5; done
 rm -rf "$DEST/Talkbox.app"
 cp -R "$WORK/out/Talkbox.app" "$DEST/"
 DOCK="$(defaults read com.apple.dock persistent-apps 2>/dev/null || true)"
@@ -20,5 +21,6 @@ if [[ "$DOCK" != *Talkbox.app* ]]; then
   defaults write com.apple.dock persistent-apps -array-add "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>$DEST/Talkbox.app</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>"
   killall Dock
 fi
-open "$DEST/Talkbox.app"
+sleep 1
+open "$DEST/Talkbox.app" || { sleep 3; open "$DEST/Talkbox.app"; }
 echo "Listo. Talkbox está en tu Dock."

@@ -26,8 +26,8 @@ cp "$SRC/Info.plist" "$APP/Contents/Info.plist"
 SET="$1/Talkbox.iconset"
 mkdir -p "$SET"
 for n in 16 32 128 256 512; do
-  sips -z $n $n "$SRC/../icon-512.png" --out "$SET/icon_${n}x${n}.png" >/dev/null
-  sips -z $((n*2)) $((n*2)) "$SRC/../icon-512.png" --out "$SET/icon_${n}x${n}@2x.png" >/dev/null
+  sips -z $n $n "$SRC/icon.png" --out "$SET/icon_${n}x${n}.png" >/dev/null
+  sips -z $((n*2)) $((n*2)) "$SRC/icon.png" --out "$SET/icon_${n}x${n}@2x.png" >/dev/null
 done
 iconutil -c icns "$SET" -o "$APP/Contents/Resources/Talkbox.icns"
 codesign --force --sign - "$APP"

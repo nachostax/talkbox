@@ -227,15 +227,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     }
 
     func buildBox() {
-        box = FloatingPanel(frame: NSRect(x: 0, y: 0, width: 380, height: 260),
+        box = FloatingPanel(frame: NSRect(x: 0, y: 0, width: 440, height: 260),
                             style: [.titled, .closable, .resizable, .utilityWindow])
         box.takesKeyboard = true
         box.title = "Talkbox"
-        box.minSize = NSSize(width: 300, height: 180)
+        box.minSize = NSSize(width: 440, height: 180)
         box.delegate = self
         let content = box.contentView!
 
-        let scroll = NSScrollView(frame: NSRect(x: 12, y: 56, width: 356, height: 192))
+        let scroll = NSScrollView(frame: NSRect(x: 12, y: 56, width: 416, height: 192))
         scroll.autoresizingMask = [.width, .height]
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
@@ -259,10 +259,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         langButton = make(String(lang.prefix(2)).uppercased(), #selector(switchLanguage), x: 8, width: 56)
         _ = make("Borrar", #selector(clearText), x: 68, width: 80)
         micButton = make("Micro", #selector(toggleMic), x: 152, width: 90)
-        copyButton = make("Copiar", #selector(copyText), x: 270, width: 102)
+        _ = make("Salir", #selector(quit), x: 246, width: 74)
+        copyButton = make("Copiar", #selector(copyText), x: 330, width: 102)
         copyButton.autoresizingMask = [.minXMargin]
         copyButton.bezelColor = .controlAccentColor
     }
+
+    @objc func quit() { NSApp.terminate(nil) }
 
     func toggleBox() {
         if box.isVisible { closeBox() } else { openBox() }
@@ -480,5 +483,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.accessory)
+app.setActivationPolicy(.regular)
 app.run()
