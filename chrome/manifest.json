@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Talkbox",
-  "version": "1.4",
+  "version": "1.4.1",
   "description": "Dicta dentro de cualquier caja de texto.",
   "minimum_chrome_version": "116",
   "icons": {

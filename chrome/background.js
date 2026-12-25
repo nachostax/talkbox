@@ -1,7 +1,8 @@
 'use strict';
 importScripts('clean.js');
-// Keys can be read by the extension only, never from inside a web page.
-chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+// Web pages can never read the keys. Newer Chromes can also shut out our own in-page script
+// (which doesn't read them); Chrome 138 doesn't have this function.
+chrome.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
 const isOn = async () => (await chrome.storage.local.get({ on: true })).on;
 async function showBadge() {
   const { lang, on } = await chrome.storage.local.get({ lang: 'es-ES', on: true });
