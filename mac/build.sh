@@ -21,7 +21,7 @@ if [ -z "$SDK" ]; then
   exit 1
 fi
 echo "SDK: $SDK"
-swiftc -O -sdk "$SDK" -target "$TARGET" "$SRC/main.swift" -o "$APP/Contents/MacOS/Talkbox"
+swiftc -O -sdk "$SDK" -target "$TARGET" "$SRC/main.swift" "$SRC/Clean.swift" -o "$APP/Contents/MacOS/Talkbox"
 cp "$SRC/Info.plist" "$APP/Contents/Info.plist"
 SET="$1/Talkbox.iconset"
 mkdir -p "$SET"

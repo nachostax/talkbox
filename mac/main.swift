@@ -114,6 +114,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     var micButton: NSButton!
     var copyButton: NSButton!
     var langButton: NSButton!
+    var cleanButton: NSButton!
+    var settings: FloatingPanel?
+    var keysView: NSTextView?
+    var keysFound: NSTextField?
+    var cleaning = false
     var loginItem: NSMenuItem?
 
     let engine = AVAudioEngine()
@@ -227,15 +232,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     }
 
     func buildBox() {
-        box = FloatingPanel(frame: NSRect(x: 0, y: 0, width: 440, height: 260),
+        box = FloatingPanel(frame: NSRect(x: 0, y: 0, width: 556, height: 260),
                             style: [.titled, .closable, .resizable, .utilityWindow])
         box.takesKeyboard = true
         box.title = "Talkbox"
-        box.minSize = NSSize(width: 440, height: 180)
+        box.minSize = NSSize(width: 556, height: 180)
         box.delegate = self
         let content = box.contentView!
 
-        let scroll = NSScrollView(frame: NSRect(x: 12, y: 56, width: 416, height: 192))
+        let scroll = NSScrollView(frame: NSRect(x: 12, y: 56, width: 532, height: 192))
         scroll.autoresizingMask = [.width, .height]
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
@@ -257,10 +262,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
             return b
         }
         langButton = make(String(lang.prefix(2)).uppercased(), #selector(switchLanguage), x: 8, width: 56)
-        _ = make("Borrar", #selector(clearText), x: 68, width: 80)
-        micButton = make("Micro", #selector(toggleMic), x: 152, width: 90)
-        _ = make("Salir", #selector(quit), x: 246, width: 74)
-        copyButton = make("Copiar", #selector(copyText), x: 330, width: 102)
+        _ = make("Borrar", #selector(clearText), x: 62, width: 78)
+        micButton = make("Micro", #selector(toggleMic), x: 138, width: 84)
+        cleanButton = make("Limpiar", #selector(cleanText), x: 220, width: 88)
+        _ = make("⚙", #selector(openSettings), x: 306, width: 50)
+        _ = make("Salir", #selector(quit), x: 354, width: 72)
+        copyButton = make("Copiar", #selector(copyText), x: 446, width: 102)
         copyButton.autoresizingMask = [.minXMargin]
         copyButton.bezelColor = .controlAccentColor
     }
@@ -295,9 +302,89 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         return false
     }
 
+    // Cleans the selected text, or everything if nothing is selected.
+    @objc func cleanText() {
+        if cleaning { return }
+        stopListening()
+        let all = textView.string as NSString
+        let selected = textView.selectedRange()
+        let range = selected.length > 0 ? selected : NSRange(location: 0, length: all.length)
+        let old = all.substring(with: range)
+        if old.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
+        cleaning = true
+        cleanButton.isEnabled = false
+        box.title = "Limpiando…"
+        clean(old) { result in
+            self.cleaning = false
+            self.cleanButton.isEnabled = true
+            switch result {
+            case .error(let message):
+                log("clean: " + message)
+                self.box.title = message
+            case .text(let new):
+                self.box.title = "Talkbox"
+                let now = self.textView.string as NSString
+                guard NSMaxRange(range) <= now.length, now.substring(with: range) == old else {
+                    self.box.title = "El texto ha cambiado"
+                    return
+                }
+                // Goes through the text view so ⌘Z brings the original back.
+                if self.textView.shouldChangeText(in: range, replacementString: new) {
+                    self.textView.textStorage?.replaceCharacters(in: range, with: new)
+                    self.textView.didChangeText()
+                }
+            }
+        }
+    }
+
+    @objc func openSettings() {
+        if settings == nil {
+            let panel = FloatingPanel(frame: NSRect(x: 0, y: 0, width: 420, height: 220), style: [.titled, .closable, .utilityWindow])
+            panel.takesKeyboard = true
+            panel.title = "API keys"
+            let scroll = NSScrollView(frame: NSRect(x: 12, y: 40, width: 396, height: 168))
+            scroll.hasVerticalScroller = true
+            scroll.borderType = .bezelBorder
+            let view = NSTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
+            view.isRichText = false
+            view.allowsUndo = true
+            view.font = NSFont.userFixedPitchFont(ofSize: 12)
+            view.isAutomaticQuoteSubstitutionEnabled = false
+            view.isAutomaticDashSubstitutionEnabled = false
+            view.isAutomaticTextReplacementEnabled = false
+            view.isAutomaticSpellingCorrectionEnabled = false
+            view.isContinuousSpellCheckingEnabled = false
+            view.string = Keys.load()
+            view.delegate = self
+            scroll.documentView = view
+            let found = NSTextField(labelWithString: "")
+            found.frame = NSRect(x: 12, y: 12, width: 396, height: 18)
+            found.textColor = .secondaryLabelColor
+            panel.contentView!.addSubview(scroll)
+            panel.contentView!.addSubview(found)
+            settings = panel
+            keysView = view
+            keysFound = found
+            showKeys()
+        }
+        settings?.setFrameOrigin(NSPoint(x: box.frame.midX - 210, y: box.frame.midY - 110))
+        settings?.makeKeyAndOrderFront(nil)
+        settings?.makeFirstResponder(keysView)
+    }
+
+    func showKeys() {
+        let names = parseKeys(keysView?.string ?? "").map { provider(of: $0)?.name ?? "no reconocida" }
+        keysFound?.stringValue = names.isEmpty ? "Una por línea" : names.joined(separator: " · ")
+    }
+
     func saveText() { UserDefaults.standard.set(textView.string, forKey: "text") }
 
     func textDidChange(_ notification: Notification) {
+        if let view = keysView, notification.object as? NSTextView === view {
+            Keys.save(view.string)
+            showKeys()
+            return
+        }
         saveText()
         if listening { stopListening(); startListening() }
     }

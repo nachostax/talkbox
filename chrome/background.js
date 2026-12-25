@@ -1,4 +1,7 @@
 'use strict';
+importScripts('clean.js');
+// Keys can be read by the extension only, never from inside a web page.
+chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 const showLang = lang => chrome.action.setBadgeText({ text: lang.slice(0, 2).toUpperCase() });
 const getLang = async () => (await chrome.storage.local.get({ lang: 'es-ES' })).lang;
 
@@ -14,13 +17,6 @@ chrome.runtime.onInstalled.addListener(async () => {
 });
 chrome.runtime.onStartup.addListener(async () => showLang(await getLang()));
 
-chrome.action.onClicked.addListener(async () => {
-  if (!await micAllowed()) return micSettings();
-  const lang = (await getLang()).startsWith('es') ? 'en-GB' : 'es-ES';
-  await chrome.storage.local.set({ lang });
-  showLang(lang);
-});
-
 // For sites that block the microphone inside them: listen from a background tab,
 // which never takes focus and closes itself when you finish.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -30,5 +26,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (allowed) await chrome.tabs.create({ url: `listener.html#${msg.id},${sender.tab.id}`, active: false });
     reply(allowed);
   })();
+  return true;
+});
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg.to !== 'background' || msg.type !== 'clean') return;
+  chrome.storage.local.get({ keys: [] }).then(({ keys }) => clean(msg.text, keys)).then(reply);
   return true;
 });

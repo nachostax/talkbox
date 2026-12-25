@@ -1,0 +1,8 @@
+body{margin:0;padding:14px;width:320px;background:#181a1f;color:#f2f2f3;font:14px system-ui,sans-serif}
+[hidden]{display:none!important}
+header{display:flex;gap:8px;margin-bottom:14px}
+button{font:inherit;color:inherit;background:#2b2e36;border:0;border-radius:9px;padding:7px 14px;cursor:pointer}
+button.on,#mic{background:#e5484d;color:#fff}
+#mic{margin-left:auto}
+textarea{box-sizing:border-box;width:100%;margin-top:6px;padding:9px;resize:vertical;background:#101114;color:inherit;border:1px solid #34373f;border-radius:9px;font:12px ui-monospace,monospace;white-space:pre;overflow-x:auto}
+#found{margin:8px 0 0;color:#a9adb8;font-size:12px}
