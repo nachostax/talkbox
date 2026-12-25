@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Talkbox",
+  "version": "1.0",
+  "description": "Dicta dentro de cualquier caja de texto.",
+  "minimum_chrome_version": "116",
+  "icons": { "128": "icon.png" },
+  "action": { "default_icon": "icon.png", "default_title": "Talkbox: cambiar idioma" },
+  "permissions": ["offscreen", "storage"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{
+    "matches": ["<all_urls>"],
+    "js": ["content.js"],
+    "all_frames": true,
+    "match_origin_as_fallback": true,
+    "run_at": "document_idle"
+  }],
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'none'"
+  }
+}
