@@ -1,0 +1,21 @@
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{height:100%;background:#101114;color:#f2f2f3;font:16px system-ui,sans-serif;overscroll-behavior:none}
+button{font:inherit;color:inherit;background:#23252b;border:0;border-radius:12px;cursor:pointer;touch-action:manipulation}
+svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+#fab{position:fixed;width:64px;height:64px;border-radius:50%;background:#e5484d;display:grid;place-items:center;box-shadow:0 6px 20px #0008;touch-action:none;z-index:2}
+#slot{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:12px;pointer-events:none}
+#panel{pointer-events:auto;display:flex;flex-direction:column;gap:8px;width:min(520px,100%);height:min(420px,100%);padding:12px;background:#181a1f;border-radius:20px}
+header,footer{display:flex;align-items:center;gap:8px}
+header button{min-width:40px;height:34px}
+#status{flex:1;text-align:center;color:#ff8b8e;font-size:13px}
+textarea{flex:1;min-height:0;width:100%;resize:none;background:#101114;color:inherit;border:0;border-radius:12px;padding:12px;font:18px/1.45 system-ui,sans-serif}
+footer button{flex:1;height:52px}
+footer #mic{flex:0 0 72px;display:grid;place-items:center}
+#mic.on{background:#e5484d;animation:pulse 1.4s infinite}
+#copy{background:#f2f2f3;color:#101114;font-weight:600}
+@keyframes pulse{50%{box-shadow:0 0 0 6px #e5484d44}}
+@media (prefers-reduced-motion:reduce){#mic.on{animation:none}}
+body.pip #panel{width:100%;height:100%;border-radius:0}
+body.pip #slot{padding:0}
+body.pip #float,body.pip #close{display:none}

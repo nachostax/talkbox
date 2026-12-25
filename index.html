@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Talkbox</title>
+<meta name="theme-color" content="#101114">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<button id="fab" aria-label="Open and record"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+
+<div id="slot">
+  <section id="panel" hidden>
+    <header>
+      <button id="lang" aria-label="Language">EN</button>
+      <span id="status" role="status"></span>
+      <button id="float" aria-label="Float on top" hidden>⧉</button>
+      <button id="close" aria-label="Close">✕</button>
+    </header>
+    <textarea id="text" aria-label="Transcript"></textarea>
+    <footer>
+      <button id="clear">Clear</button>
+      <button id="mic" aria-label="Microphone"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <button id="copy">Copy</button>
+    </footer>
+  </section>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
