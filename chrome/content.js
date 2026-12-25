@@ -135,7 +135,7 @@
     paint();
     insert(s.el, text);
   }
-  const ERRORS = { 'not-allowed': 'Permite el micrófono', 'audio-capture': 'No hay micrófono', network: 'Sin conexión' };
+  const ERRORS = { 'not-allowed': 'Micrófono sin permiso: pulsa el icono de Talkbox', 'audio-capture': 'No hay micrófono', network: 'Sin conexión' };
 
   chrome.runtime.onMessage.addListener(msg => {
     if (msg.to !== 'page' || !session || msg.id !== session.id) return;

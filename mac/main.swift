@@ -10,6 +10,39 @@ func join(_ a: String, _ b: String) -> String {
     return x + " " + y
 }
 
+// Keeps the reason for any failure in ~/Library/Logs/Talkbox.log (never what was said).
+func log(_ message: String) {
+    let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Talkbox.log")
+    let line = Data("\(Date()) \(message)\n".utf8)
+    if let file = try? FileHandle(forWritingTo: url) {
+        file.seekToEndOfFile()
+        file.write(line)
+        file.closeFile()
+    } else {
+        try? line.write(to: url)
+    }
+}
+
+// Audio interfaces can have many inputs; mix them all into one channel so none is missed.
+func mono(_ buffer: AVAudioPCMBuffer) -> (AVAudioPCMBuffer, Float)? {
+    guard let input = buffer.floatChannelData,
+          let format = AVAudioFormat(standardFormatWithSampleRate: buffer.format.sampleRate, channels: 1),
+          let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffer.frameLength),
+          let target = out.floatChannelData?[0] else { return nil }
+    out.frameLength = buffer.frameLength
+    let channels = Int(buffer.format.channelCount)
+    var peak: Float = 0
+    for i in 0..<Int(buffer.frameLength) {
+        var sum: Float = 0
+        for c in 0..<channels {
+            sum += buffer.format.isInterleaved ? input[0][i * channels + c] : input[c][i]
+        }
+        target[i] = max(-1, min(1, sum))
+        peak = max(peak, abs(sum))
+    }
+    return (out, peak)
+}
+
 // Panels that float over everything without taking over from the app you're in.
 final class FloatingPanel: NSPanel {
     var takesKeyboard = false
@@ -88,7 +121,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     var task: SFSpeechRecognitionTask?
     var listening = false
     var generation = 0
-    var quickFailures = 0
+    var failures = 0
+    var peak: Float = 0
+    var gotText = false
+    var watchdog: Timer?
     var lang = UserDefaults.standard.string(forKey: "lang") ?? "es-ES"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -298,6 +334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     }
 
     func fail(_ message: String) {
+        log("fail: " + message)
         stopListening()
         box.title = message
     }
@@ -305,17 +342,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     func startListening() {
         if listening { return }
         showListening(true)
-        quickFailures = 0
+        failures = 0
+        peak = 0
+        gotText = false
+        box.title = "Esperando permiso"
+        if SFSpeechRecognizer.authorizationStatus() == .notDetermined
+            || AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            NSApp.activate(ignoringOtherApps: true) // so macOS shows its question in front
+        }
         generation += 1
         let gen = generation
         SFSpeechRecognizer.requestAuthorization { status in
             AVCaptureDevice.requestAccess(for: .audio) { micAllowed in
                 DispatchQueue.main.async {
+                    log("speech permission \(status.rawValue), mic \(micAllowed)")
                     guard gen == self.generation else { return }
                     if status != .authorized { self.fail("Permite el reconocimiento de voz en Ajustes") }
                     else if !micAllowed { self.fail("Permite el micrófono en Ajustes") }
-                    else { self.session() }
+                    else { self.watch(); self.session() }
                 }
+            }
+        }
+    }
+
+    // Says what's wrong instead of staying red in silence.
+    func watch() {
+        let mic = AVCaptureDevice.default(for: .audio)?.localizedName ?? "?"
+        box.title = mic
+        log("start \(lang), input: \(mic)")
+        var seconds = 0
+        watchdog?.invalidate()
+        watchdog = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+            seconds += 1
+            if self.gotText {
+                self.box.title = mic
+                self.watchdog?.invalidate()
+            } else if seconds == 4 && self.peak < 0.002 {
+                log("silence, peak \(self.peak)")
+                self.box.title = "No llega sonido de: " + mic
+            } else if seconds == 10 && self.peak >= 0.002 {
+                log("sound but no text, peak \(self.peak)")
+                self.box.title = "Te oigo, pero Apple no transcribe"
             }
         }
     }
@@ -331,6 +398,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
 
     func stopListening() {
         generation += 1   // late results are ignored from here on
+        watchdog?.invalidate()
         stopAudio()
         showListening(false)
     }
@@ -355,7 +423,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
             fail("No encuentro el micrófono")
             return
         }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in req.append(buffer) }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            guard let (audio, level) = mono(buffer) else { req.append(buffer); return }
+            req.append(audio)
+            DispatchQueue.main.async { self.peak = max(self.peak, level) }
+        }
         engine.prepare()
         do { try engine.start() } catch {
             fail("No puedo abrir el micrófono")
@@ -366,7 +438,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         var base = textView.string
         var segment = ""
         var segmentEnded = false
-        let began = Date()
 
         task = recognizer.recognitionTask(with: req) { result, error in
             DispatchQueue.main.async {
@@ -380,15 +451,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
                     if !heard.isEmpty {
                         segment = heard
                         segmentEnded = result.speechRecognitionMetadata != nil
-                        self.quickFailures = 0
+                        self.failures = 0
+                        self.gotText = true
                         self.textView.string = join(base, segment)
                         self.textView.scrollToEndOfDocument(nil)
                         self.saveText()
                     }
                 }
                 if error != nil || result?.isFinal == true {
-                    if error != nil && Date().timeIntervalSince(began) < 1 { self.quickFailures += 1 }
-                    if self.quickFailures >= 5 {
+                    if let e = error as NSError? {
+                        log("recognition: \(e.domain) \(e.code) \(e.localizedDescription)")
+                        // These only mean nothing was said.
+                        if !(e.domain == "kAFAssistantErrorDomain" && [203, 1110].contains(e.code)) { self.failures += 1 }
+                    }
+                    if self.failures >= 3 {
                         self.fail(error?.localizedDescription ?? "Error de voz")
                         return
                     }

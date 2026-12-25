@@ -11,17 +11,22 @@ async function ensureListener() {
   }).finally(() => { opening = null; });
   await opening;
 }
-const askForMic = () => chrome.tabs.create({ url: 'permission.html' });
+// Chrome's own switch for this extension: once set to Allow it stays that way.
+const micSettings = () => chrome.tabs.create({
+  url: 'chrome://settings/content/siteDetails?site=' + encodeURIComponent(chrome.runtime.getURL(''))
+});
+const micAllowed = async () => (await navigator.permissions.query({ name: 'microphone' })).state === 'granted';
 const toListener = msg => chrome.runtime.sendMessage({ ...msg, to: 'listener' }).catch(() => {});
 
-chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+chrome.runtime.onInstalled.addListener(async () => {
   chrome.action.setBadgeBackgroundColor({ color: '#e5484d' });
   showLang(await getLang());
-  if (reason === 'install') askForMic();
+  if (!await micAllowed()) micSettings();
 });
 chrome.runtime.onStartup.addListener(async () => showLang(await getLang()));
 
 chrome.action.onClicked.addListener(async () => {
+  if (!await micAllowed()) return micSettings();
   const lang = (await getLang()).startsWith('es') ? 'en-GB' : 'es-ES';
   await chrome.storage.local.set({ lang });
   showLang(lang);
@@ -40,7 +45,6 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
       }
     })();
   } else if (msg.to === 'page') {          // from the listener
-    if (msg.error === 'not-allowed') askForMic();
     chrome.tabs.sendMessage(msg.target.tabId, msg, { frameId: msg.target.frameId })
       .catch(() => toListener({ type: 'abort', id: msg.id })); // page is gone: mic off
   }
