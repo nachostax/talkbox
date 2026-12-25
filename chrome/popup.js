@@ -3,9 +3,17 @@ const $ = id => document.getElementById(id);
 const showLang = lang => {
   $('es').classList.toggle('on', lang.startsWith('es'));
   $('en').classList.toggle('on', lang.startsWith('en'));
-  chrome.action.setBadgeText({ text: lang.slice(0, 2).toUpperCase() });
 };
 const setLang = lang => { chrome.storage.local.set({ lang }); showLang(lang); };
+const showPower = on => {
+  $('power').setAttribute('aria-checked', on);
+  document.body.classList.toggle('off', !on);
+};
+$('power').onclick = () => {
+  const on = $('power').getAttribute('aria-checked') !== 'true';
+  chrome.storage.local.set({ on });
+  showPower(on);
+};
 const showFound = () => {
   $('found').textContent = parseKeys($('keys').value).map(k => providerOf(k)?.name || 'no reconocida').join(' · ');
 };
@@ -16,7 +24,8 @@ $('mic').onclick = () => chrome.tabs.create({
 });
 $('keys').oninput = () => { chrome.storage.local.set({ keys: parseKeys($('keys').value) }); showFound(); };
 (async () => {
-  const { lang, keys } = await chrome.storage.local.get({ lang: 'es-ES', keys: [] });
+  const { lang, keys, on } = await chrome.storage.local.get({ lang: 'es-ES', keys: [], on: true });
+  showPower(on);
   showLang(lang);
   $('keys').value = keys.join('\n');
   showFound();

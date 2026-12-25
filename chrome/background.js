@@ -2,8 +2,19 @@
 importScripts('clean.js');
 // Keys can be read by the extension only, never from inside a web page.
 chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
-const showLang = lang => chrome.action.setBadgeText({ text: lang.slice(0, 2).toUpperCase() });
-const getLang = async () => (await chrome.storage.local.get({ lang: 'es-ES' })).lang;
+const isOn = async () => (await chrome.storage.local.get({ on: true })).on;
+async function showBadge() {
+  const { lang, on } = await chrome.storage.local.get({ lang: 'es-ES', on: true });
+  chrome.action.setBadgeBackgroundColor({ color: on ? '#e5484d' : '#6b7080' });
+  chrome.action.setBadgeText({ text: on ? lang.slice(0, 2).toUpperCase() : 'OFF' });
+}
+chrome.storage.onChanged.addListener(async changes => {
+  if (changes.lang || changes.on) showBadge();
+  if (!changes.on) return;
+  for (const tab of await chrome.tabs.query({})) {
+    chrome.tabs.sendMessage(tab.id, { to: 'page', type: 'power', on: changes.on.newValue }).catch(() => {});
+  }
+});
 
 // Chrome's own switch for this extension: once set to Allow it stays that way.
 const micSettings = () => chrome.tabs.create({
@@ -11,11 +22,15 @@ const micSettings = () => chrome.tabs.create({
 });
 const micAllowed = async () => (await navigator.permissions.query({ name: 'microphone' })).state === 'granted';
 chrome.runtime.onInstalled.addListener(async () => {
-  chrome.action.setBadgeBackgroundColor({ color: '#e5484d' });
-  showLang(await getLang());
+  showBadge();
   if (!await micAllowed()) micSettings();
 });
-chrome.runtime.onStartup.addListener(async () => showLang(await getLang()));
+chrome.runtime.onStartup.addListener(showBadge);
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg.to !== 'background' || msg.type !== 'power') return;
+  isOn().then(reply);
+  return true;
+});
 
 // For sites that block the microphone inside them: listen from a background tab,
 // which never takes focus and closes itself when you finish.

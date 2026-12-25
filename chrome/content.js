@@ -281,8 +281,20 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden && session) commit(); });
   addEventListener('pagehide', () => { if (session) post('abort', session.id); });
 
+  let on = false; // until the extension says so
+  function power(value) {
+    on = value;
+    if (!on && session) commit();
+    if (!on) { box = null; hide(); }
+    tick();
+  }
+  chrome.runtime.onMessage.addListener(msg => {
+    if (msg.to === 'page' && msg.type === 'power') power(msg.on);
+  });
+  post('power', undefined, 'background')?.then(value => power(value !== false));
+
   function tick() {
-    if (document.hidden) return;
+    if (!on || document.hidden) return;
     const active = deepActive();
     const next = boxFor(active);
     if (session && next && next !== session.el) {
