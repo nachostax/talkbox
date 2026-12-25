@@ -1,15 +1,20 @@
 'use strict';
 const SILENCE = 60000; // mic turns itself off after a minute of silence
-let cur = null;
+// Address: listener.html#<session>[,<tab that asked, when this runs in its own tab>]
+const [ID, OWNER] = location.hash.slice(1).split(',');
+let cur = null, tab = Number(OWNER) || null;
 
-const send = (s, data) => chrome.runtime.sendMessage({ to: 'page', id: s.id, target: s.target, ...data }).catch(() => {});
+const send = async data => {
+  try { await chrome.tabs.sendMessage(tab, { to: 'page', id: ID, ...data }); }
+  catch { if (cur) finish(cur); } // page is gone: mic off
+};
 
 function finish(s, error) {
   if (cur !== s) return;
   cur = null;
   clearTimeout(s.timer);
   s.rec.abort();
-  send(s, { type: 'end', error });
+  send({ type: 'end', error }).finally(() => { if (OWNER) window.close(); });
 }
 
 function heard(s) {
@@ -31,7 +36,7 @@ function listen(s) {
       const t = e.results[i][0].transcript.trim();
       if (e.results[i].isFinal) final += ' ' + t; else interim += ' ' + t;
     }
-    send(s, { type: 'text', final: final.trim(), interim: interim.trim() });
+    send({ type: 'text', final: final.trim(), interim: interim.trim() });
   };
   rec.onerror = e => {
     if (e.error !== 'no-speech' && e.error !== 'aborted') finish(s, e.error);
@@ -47,18 +52,20 @@ function listen(s) {
 }
 
 chrome.runtime.onMessage.addListener(msg => {
-  if (msg.to !== 'listener') return;
-  if (msg.type === 'start') {
-    if (cur) finish(cur);
-    cur = { id: msg.id, target: msg.target, lang: msg.lang, stopping: false, fast: 0 };
-    heard(cur);
-    listen(cur);
-  } else if (cur && cur.id === msg.id) {
-    if (msg.type === 'stop') {
-      const s = cur;
-      s.stopping = true;
-      s.rec.stop();
-      setTimeout(() => finish(s), 2000);
-    } else finish(cur);
-  }
+  if (msg.to !== 'listener' || msg.id !== ID || !cur) return;
+  if (msg.type !== 'stop') return finish(cur);
+  const s = cur;
+  s.stopping = true;
+  s.rec.stop();
+  setTimeout(() => finish(s), 2000);
 });
+
+(async () => {
+  if (!ID) return;
+  tab ??= (await chrome.tabs.getCurrent()).id;
+  const { lang } = await chrome.storage.local.get({ lang: 'es-ES' });
+  cur = { lang, stopping: false, fast: 0 };
+  send({ type: 'ready' });
+  heard(cur);
+  listen(cur);
+})();

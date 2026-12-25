@@ -108,17 +108,49 @@
   }
 
   /* ---------- dictation ---------- */
-  function post(type, id) {
-    try {
-      chrome.runtime.sendMessage({ to: 'background', type, id }).catch(() => {});
-      return true;
-    } catch { return false; } // extension was updated: page needs a reload
+  function post(type, id, to = 'listener') {
+    try { return chrome.runtime.sendMessage({ to, type, id }).catch(() => {}); }
+    catch { return null; } // extension was updated: page needs a reload
+  }
+  // The listener is a tiny invisible frame of the extension, so its one permission covers every site.
+  let ear = null;
+  function removeEar() {
+    if (ear) ear.remove();
+    ear = null;
+  }
+  function addEar(id) {
+    ear = document.createElement('div');
+    ear.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+    const frame = document.createElement('iframe');
+    frame.allow = 'microphone';
+    frame.tabIndex = -1;
+    frame.style.cssText = 'width:1px;height:1px;border:0';
+    frame.src = chrome.runtime.getURL('listener.html') + '#' + id;
+    ear.attachShadow({ mode: 'closed' }).append(frame);
+    document.documentElement.append(ear);
+  }
+  async function useTab(s) {
+    s.tab = true;
+    removeEar();
+    const allowed = await post('tab', s.id, 'background');
+    if (!allowed && session === s) end('not-allowed');
   }
   function start() {
-    session = { id: crypto.randomUUID(), el: box, stopping: false };
+    if (!chrome.runtime?.id) return say('Recarga la página', 3000);
+    const s = session = { id: crypto.randomUUID(), el: box, stopping: false, ready: false, tab: false };
     pending = '';
-    if (!post('start', session.id)) { session = null; say('Recarga la página', 3000); }
+    addEar(s.id);
+    setTimeout(() => { if (session === s && !s.ready && !s.tab) useTab(s); }, 1500);
     paint();
+  }
+  function end(error) {
+    const s = session, rest = pending;
+    session = null;
+    pending = '';
+    removeEar();
+    say(error ? ERRORS[error] || 'Voz no disponible' : '', error ? 3000 : 0);
+    paint();
+    insert(s.el, rest);
   }
   function stop() {
     session.stopping = true;
@@ -131,6 +163,7 @@
     session = null;
     pending = '';
     post('abort', s.id);
+    removeEar();
     say('');
     paint();
     insert(s.el, text);
@@ -139,19 +172,13 @@
 
   chrome.runtime.onMessage.addListener(msg => {
     if (msg.to !== 'page' || !session || msg.id !== session.id) return;
-    const s = session;
-    if (msg.type === 'text') {
+    if (msg.type === 'ready') session.ready = true;
+    else if (msg.type === 'text') {
       pending = msg.interim;
       say(pending);
-      insert(s.el, msg.final);
-    } else {
-      const rest = pending;
-      session = null;
-      pending = '';
-      say(msg.error ? ERRORS[msg.error] || 'Voz no disponible' : '', msg.error ? 3000 : 0);
-      paint();
-      insert(s.el, rest);
-    }
+      insert(session.el, msg.final);
+    } else if (msg.error === 'not-allowed' && !session.tab) useTab(session); // this site blocks the mic
+    else end(msg.error);
   });
 
   for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
