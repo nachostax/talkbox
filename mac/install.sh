@@ -1,0 +1,23 @@
+#!/bin/bash
+# Downloads, builds and installs Talkbox, then pins it to the Dock.
+set -euo pipefail
+if ! xcode-select -p >/dev/null 2>&1; then
+  xcode-select --install || true
+  echo "Instala las herramientas de Apple (ventana que se acaba de abrir) y vuelve a pegar el comando."
+  exit 1
+fi
+WORK="$(mktemp -d)"
+curl -fsSL https://github.com/nachostax/talkbox/archive/refs/heads/main.tar.gz | tar -xz -C "$WORK"
+bash "$WORK/talkbox-main/mac/build.sh" "$WORK/out"
+DEST=/Applications
+[ -w "$DEST" ] || DEST="$HOME/Applications"
+mkdir -p "$DEST"
+pkill -x Talkbox || true
+rm -rf "$DEST/Talkbox.app"
+cp -R "$WORK/out/Talkbox.app" "$DEST/"
+if ! defaults read com.apple.dock persistent-apps | grep -q "Talkbox"; then
+  defaults write com.apple.dock persistent-apps -array-add "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>$DEST/Talkbox.app</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>"
+  killall Dock
+fi
+open "$DEST/Talkbox.app"
+echo "Listo. Talkbox está en tu Dock."

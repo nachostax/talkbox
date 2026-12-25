@@ -1,0 +1,394 @@
+import AppKit
+import AVFoundation
+import Speech
+import ServiceManagement
+
+func join(_ a: String, _ b: String) -> String {
+    let x = a.trimmingCharacters(in: .whitespacesAndNewlines)
+    let y = b.trimmingCharacters(in: .whitespacesAndNewlines)
+    if x.isEmpty { return y }
+    if y.isEmpty { return x }
+    return x + " " + y
+}
+
+// Panels that float over everything without taking over from the app you're in.
+final class FloatingPanel: NSPanel {
+    var takesKeyboard = false
+    override var canBecomeKey: Bool { takesKeyboard }
+
+    init(frame: NSRect, style: NSWindow.StyleMask) {
+        super.init(contentRect: frame, styleMask: style.union(.nonactivatingPanel), backing: .buffered, defer: false)
+        isFloatingPanel = true
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+    }
+}
+
+final class MicButton: NSView {
+    var onClick: () -> Void = {}
+    var onMoved: () -> Void = {}
+    var listening = false { didSet { needsDisplay = true } }
+    private var start = NSPoint.zero
+    private var origin = NSPoint.zero
+    private var dragged = false
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        (listening ? NSColor.systemRed : NSColor(white: 0.12, alpha: 0.92)).setFill()
+        NSBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2)).fill()
+        let config = NSImage.SymbolConfiguration(pointSize: 22, weight: .medium)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
+        if let icon = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Mic")?
+            .withSymbolConfiguration(config) {
+            let s = icon.size
+            icon.draw(in: NSRect(x: (bounds.width - s.width) / 2, y: (bounds.height - s.height) / 2,
+                                 width: s.width, height: s.height))
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        start = NSEvent.mouseLocation
+        origin = window?.frame.origin ?? .zero
+        dragged = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let now = NSEvent.mouseLocation
+        let dx = now.x - start.x, dy = now.y - start.y
+        if !dragged && hypot(dx, dy) < 5 { return }
+        dragged = true
+        window?.setFrameOrigin(NSPoint(x: origin.x + dx, y: origin.y + dy))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if dragged { onMoved() } else { onClick() }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSWindowDelegate {
+    let size: CGFloat = 60
+    var bubble: FloatingPanel!
+    var button: MicButton!
+    var box: FloatingPanel!
+    var textView: NSTextView!
+    var micButton: NSButton!
+    var copyButton: NSButton!
+    var langButton: NSButton!
+    var loginItem: NSMenuItem?
+
+    let engine = AVAudioEngine()
+    var request: SFSpeechAudioBufferRecognitionRequest?
+    var task: SFSpeechRecognitionTask?
+    var listening = false
+    var generation = 0
+    var quickFailures = 0
+    var lang = UserDefaults.standard.string(forKey: "lang") ?? "es-ES"
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        buildMenu()
+        buildBubble()
+        buildBox()
+        NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    }
+
+    // Clicking the Dock icon again opens the box.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openBox()
+        return false
+    }
+
+    // Needed so ⌘C, ⌘V, ⌘A, ⌘Z and ⌘Q work inside the box.
+    func buildMenu() {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Salir", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: "Edición")
+        edit.addItem(withTitle: "Deshacer", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Cortar", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copiar", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Pegar", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Seleccionar todo", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        main.addItem(editItem)
+        NSApp.mainMenu = main
+    }
+
+    func buildBubble() {
+        let area = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        var origin = NSPoint(x: area.maxX - size - 8, y: area.midY - size / 2)
+        if let saved = UserDefaults.standard.string(forKey: "position") {
+            origin = NSPointFromString(saved)
+        }
+        bubble = FloatingPanel(frame: NSRect(origin: origin, size: NSSize(width: size, height: size)), style: [.borderless])
+        bubble.isOpaque = false
+        bubble.backgroundColor = .clear
+        bubble.hasShadow = true
+        button = MicButton(frame: NSRect(x: 0, y: 0, width: size, height: size))
+        button.onClick = { [weak self] in self?.toggleBox() }
+        button.onMoved = { [weak self] in self?.keepOnScreen() }
+
+        let menu = NSMenu()
+        if #available(macOS 13.0, *) {
+            let item = NSMenuItem(title: "Abrir al encender el Mac", action: #selector(toggleLogin), keyEquivalent: "")
+            item.target = self
+            item.state = SMAppService.mainApp.status == .enabled ? .on : .off
+            menu.addItem(item)
+            loginItem = item
+        }
+        menu.addItem(withTitle: "Salir", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        button.menu = menu
+
+        bubble.contentView = button
+        keepOnScreen()
+        bubble.orderFrontRegardless()
+    }
+
+    func keepOnScreen() {
+        var f = bubble.frame
+        let center = NSPoint(x: f.midX, y: f.midY)
+        let screen = NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main
+        guard let area = screen?.visibleFrame else { return }
+        f.origin.x = min(max(f.origin.x, area.minX), area.maxX - f.width)
+        f.origin.y = min(max(f.origin.y, area.minY), area.maxY - f.height)
+        bubble.setFrameOrigin(f.origin)
+        UserDefaults.standard.set(NSStringFromPoint(f.origin), forKey: "position")
+    }
+
+    @objc func screensChanged() { keepOnScreen() }
+
+    @objc func toggleLogin() {
+        if #available(macOS 13.0, *) {
+            do {
+                if SMAppService.mainApp.status == .enabled {
+                    try SMAppService.mainApp.unregister()
+                } else {
+                    try SMAppService.mainApp.register()
+                }
+            } catch { NSSound.beep() }
+            loginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        }
+    }
+
+    func buildBox() {
+        box = FloatingPanel(frame: NSRect(x: 0, y: 0, width: 380, height: 260),
+                            style: [.titled, .closable, .resizable, .utilityWindow])
+        box.takesKeyboard = true
+        box.title = "Talkbox"
+        box.minSize = NSSize(width: 300, height: 180)
+        box.delegate = self
+        let content = box.contentView!
+
+        let scroll = NSScrollView(frame: NSRect(x: 12, y: 56, width: 356, height: 192))
+        scroll.autoresizingMask = [.width, .height]
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        textView = NSTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
+        textView.autoresizingMask = [.width]
+        textView.isRichText = false
+        textView.allowsUndo = true
+        textView.font = NSFont.systemFont(ofSize: 15)
+        textView.textContainerInset = NSSize(width: 4, height: 6)
+        textView.delegate = self
+        textView.string = UserDefaults.standard.string(forKey: "text") ?? ""
+        scroll.documentView = textView
+        content.addSubview(scroll)
+
+        func make(_ title: String, _ action: Selector, x: CGFloat, width: CGFloat) -> NSButton {
+            let b = NSButton(title: title, target: self, action: action)
+            b.frame = NSRect(x: x, y: 12, width: width, height: 32)
+            content.addSubview(b)
+            return b
+        }
+        langButton = make(String(lang.prefix(2)).uppercased(), #selector(switchLanguage), x: 8, width: 56)
+        _ = make("Borrar", #selector(clearText), x: 68, width: 80)
+        micButton = make("Micro", #selector(toggleMic), x: 152, width: 90)
+        copyButton = make("Copiar", #selector(copyText), x: 270, width: 102)
+        copyButton.autoresizingMask = [.minXMargin]
+        copyButton.bezelColor = .controlAccentColor
+    }
+
+    func toggleBox() {
+        if box.isVisible { closeBox() } else { openBox() }
+    }
+
+    func openBox() {
+        if !box.isVisible {
+            let b = bubble.frame
+            let area = (bubble.screen ?? NSScreen.main)?.visibleFrame ?? b
+            var f = box.frame
+            f.origin.x = b.midX > area.midX ? b.minX - f.width - 8 : b.maxX + 8
+            f.origin.y = min(max(b.midY - f.height / 2, area.minY), area.maxY - f.height)
+            box.setFrame(f, display: true)
+        }
+        box.makeKeyAndOrderFront(nil)
+        box.makeFirstResponder(textView)
+        startListening()
+    }
+
+    func closeBox() {
+        stopListening()
+        box.orderOut(nil)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        closeBox()
+        return false
+    }
+
+    func saveText() { UserDefaults.standard.set(textView.string, forKey: "text") }
+
+    func textDidChange(_ notification: Notification) {
+        saveText()
+        if listening { stopListening(); startListening() }
+    }
+
+    @objc func toggleMic() {
+        if listening { stopListening() } else { startListening() }
+    }
+
+    @objc func switchLanguage() {
+        lang = lang.hasPrefix("es") ? "en-GB" : "es-ES"
+        UserDefaults.standard.set(lang, forKey: "lang")
+        langButton.title = String(lang.prefix(2)).uppercased()
+        if listening { stopListening(); startListening() }
+    }
+
+    @objc func clearText() {
+        let was = listening
+        stopListening()
+        textView.string = ""
+        saveText()
+        if was { startListening() }
+    }
+
+    @objc func copyText() {
+        stopListening()
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(textView.string, forType: .string)
+        copyButton.title = "Copiado"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { self.copyButton.title = "Copiar" }
+    }
+
+    func showListening(_ on: Bool) {
+        listening = on
+        button.listening = on
+        micButton.title = on ? "Parar" : "Micro"
+        box.title = "Talkbox"
+    }
+
+    func fail(_ message: String) {
+        stopListening()
+        box.title = message
+    }
+
+    func startListening() {
+        if listening { return }
+        showListening(true)
+        quickFailures = 0
+        generation += 1
+        let gen = generation
+        SFSpeechRecognizer.requestAuthorization { status in
+            AVCaptureDevice.requestAccess(for: .audio) { micAllowed in
+                DispatchQueue.main.async {
+                    guard gen == self.generation else { return }
+                    if status != .authorized { self.fail("Permite el reconocimiento de voz en Ajustes") }
+                    else if !micAllowed { self.fail("Permite el micrófono en Ajustes") }
+                    else { self.session() }
+                }
+            }
+        }
+    }
+
+    func stopAudio() {
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        request?.endAudio()
+        task?.cancel()
+        request = nil
+        task = nil
+    }
+
+    func stopListening() {
+        generation += 1   // late results are ignored from here on
+        stopAudio()
+        showListening(false)
+    }
+
+    // One recognition session. It restarts itself for as long as the mic is on.
+    func session() {
+        generation += 1
+        let gen = generation
+        stopAudio()
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: lang)), recognizer.isAvailable else {
+            fail("Reconocimiento no disponible")
+            return
+        }
+        let req = SFSpeechAudioBufferRecognitionRequest()
+        req.shouldReportPartialResults = true
+        if #available(macOS 13.0, *) { req.addsPunctuation = true }
+
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            fail("No encuentro el micrófono")
+            return
+        }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in req.append(buffer) }
+        engine.prepare()
+        do { try engine.start() } catch {
+            fail("No puedo abrir el micrófono")
+            return
+        }
+        request = req
+
+        var base = textView.string
+        var segment = ""
+        var segmentEnded = false
+        let began = Date()
+
+        task = recognizer.recognitionTask(with: req) { result, error in
+            DispatchQueue.main.async {
+                guard gen == self.generation else { return }
+                if let result = result {
+                    let heard = result.bestTranscription.formattedString
+                    // After a pause macOS can start the transcript again from zero: keep what came before.
+                    if segmentEnded && !heard.lowercased().hasPrefix(String(segment.lowercased().prefix(8))) {
+                        base = join(base, segment)
+                    }
+                    if !heard.isEmpty {
+                        segment = heard
+                        segmentEnded = result.speechRecognitionMetadata != nil
+                        self.quickFailures = 0
+                        self.textView.string = join(base, segment)
+                        self.textView.scrollToEndOfDocument(nil)
+                        self.saveText()
+                    }
+                }
+                if error != nil || result?.isFinal == true {
+                    if error != nil && Date().timeIntervalSince(began) < 1 { self.quickFailures += 1 }
+                    if self.quickFailures >= 5 {
+                        self.fail(error?.localizedDescription ?? "Error de voz")
+                        return
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        if gen == self.generation { self.session() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()
