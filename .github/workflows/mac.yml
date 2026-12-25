@@ -8,8 +8,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, macos-15, macos-26]
+        os: [macos-15-intel, macos-15]
     steps:
       - uses: actions/checkout@v4
       - run: swiftc mac/Clean.swift mac/test/main.swift -o "$RUNNER_TEMP/test" && "$RUNNER_TEMP/test"
       - run: bash mac/build.sh "$RUNNER_TEMP/out"
+      - name: Same build with the newest Xcode (includes Apple's own model)
+        if: matrix.os == 'macos-15'
+        run: |
+          export DEVELOPER_DIR="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)/Contents/Developer"
+          swiftc --version
+          bash mac/build.sh "$RUNNER_TEMP/new"
+          otool -L "$RUNNER_TEMP/new/Talkbox.app/Contents/MacOS/Talkbox" | grep FoundationModels
