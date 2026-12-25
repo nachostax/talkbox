@@ -1,7 +1,6 @@
 import AppKit
 import AVFoundation
 import Speech
-import ServiceManagement
 
 func join(_ a: String, _ b: String) -> String {
     let x = a.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -40,11 +39,16 @@ final class MicButton: NSView {
         (listening ? NSColor.systemRed : NSColor(white: 0.12, alpha: 0.92)).setFill()
         NSBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2)).fill()
         let config = NSImage.SymbolConfiguration(pointSize: 22, weight: .medium)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
         if let icon = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Mic")?
             .withSymbolConfiguration(config) {
             let s = icon.size
-            icon.draw(in: NSRect(x: (bounds.width - s.width) / 2, y: (bounds.height - s.height) / 2,
+            let white = NSImage(size: s, flipped: false) { rect in
+                icon.draw(in: rect)
+                NSColor.white.set()
+                rect.fill(using: .sourceAtop)
+                return true
+            }
+            white.draw(in: NSRect(x: (bounds.width - s.width) / 2, y: (bounds.height - s.height) / 2,
                                  width: s.width, height: s.height))
         }
     }
@@ -136,13 +140,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         button.onMoved = { [weak self] in self?.keepOnScreen() }
 
         let menu = NSMenu()
-        if #available(macOS 13.0, *) {
-            let item = NSMenuItem(title: "Abrir al encender el Mac", action: #selector(toggleLogin), keyEquivalent: "")
-            item.target = self
-            item.state = SMAppService.mainApp.status == .enabled ? .on : .off
-            menu.addItem(item)
-            loginItem = item
-        }
+        let item = NSMenuItem(title: "Abrir al encender el Mac", action: #selector(toggleLogin), keyEquivalent: "")
+        item.target = self
+        item.state = opensAtLogin ? .on : .off
+        menu.addItem(item)
+        loginItem = item
         menu.addItem(withTitle: "Salir", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         button.menu = menu
 
@@ -164,17 +166,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
 
     @objc func screensChanged() { keepOnScreen() }
 
+    var loginFile: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/LaunchAgents/com.nachostax.talkbox.plist")
+    }
+    var opensAtLogin: Bool { FileManager.default.fileExists(atPath: loginFile.path) }
+
     @objc func toggleLogin() {
-        if #available(macOS 13.0, *) {
-            do {
-                if SMAppService.mainApp.status == .enabled {
-                    try SMAppService.mainApp.unregister()
-                } else {
-                    try SMAppService.mainApp.register()
-                }
-            } catch { NSSound.beep() }
-            loginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        }
+        do {
+            if opensAtLogin {
+                try FileManager.default.removeItem(at: loginFile)
+            } else {
+                let job: [String: Any] = [
+                    "Label": "com.nachostax.talkbox",
+                    "ProgramArguments": ["/usr/bin/open", Bundle.main.bundlePath],
+                    "RunAtLoad": true
+                ]
+                try FileManager.default.createDirectory(at: loginFile.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+                try PropertyListSerialization.data(fromPropertyList: job, format: .xml, options: 0).write(to: loginFile)
+            }
+        } catch { NSSound.beep() }
+        loginItem?.state = opensAtLogin ? .on : .off
     }
 
     func buildBox() {
@@ -333,7 +346,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         }
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
-        if #available(macOS 13.0, *) { req.addsPunctuation = true }
+        // Set by name so this also builds with SDKs older than macOS 13.
+        if req.responds(to: Selector(("setAddsPunctuation:"))) { req.setValue(true, forKey: "addsPunctuation") }
 
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)

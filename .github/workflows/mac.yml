@@ -4,7 +4,11 @@ on:
     paths: ['mac/**', '.github/workflows/mac.yml']
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-15-intel]
     steps:
       - uses: actions/checkout@v4
       - run: bash mac/build.sh "$RUNNER_TEMP/out"
